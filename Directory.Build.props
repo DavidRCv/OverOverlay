@@ -1,0 +1,6 @@
+<Project>
+  <PropertyGroup>
+    <!-- The GitHub Source Link provider rejects SHA-256 repository revisions. -->
+    <EnableSourceLink>false</EnableSourceLink>
+  </PropertyGroup>
+</Project>

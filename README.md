@@ -1,25 +1,44 @@
 # OverOverlay
 
-OverOverlay is a planned free Windows utility for drawing a custom crosshair and displaying it on a chosen monitor. Its first release is designed around a short workflow. Draw on a transparent pixel grid, preview the crosshair at actual size, save it locally, and show or hide it from the system tray.
+OverOverlay is a Windows pixel editor and passive crosshair overlay. Draw on a transparent grid, see the draft at actual size, and send a saved PNG to the center of a monitor. The overlay always starts hidden.
 
-## Project status
+## Start
 
-The project is in planning. This repository contains the product scope, proposed architecture, and verification plan for the first build. The first milestone is a Windows prototype that displays a fixed crosshair over windowed and borderless test surfaces while the active app keeps focus and receives input.
+Extract the entire Windows x64 package and run `OverOverlay.exe` from the extracted folder. The self-contained package includes its .NET desktop runtime. To run from source on Windows, install a compatible SDK and the .NET 10 desktop runtime.
 
-## First release
+```powershell
+dotnet run --project src/OverOverlay -c Release
+```
 
-- Draw and erase pixels, set their color and opacity, undo strokes, and preview the result at actual size.
-- Save and reopen crosshairs locally, then display the selected crosshair on a chosen monitor.
-- Run as a standard Windows application. Start with the overlay hidden and use the notification-area menu to open the editor, show or hide the overlay, or exit.
+Choose **New** for a 31 × 31 canvas or **Import** for one or more square PNGs up to 128 × 128. The first library includes Kestrel and three test patterns. Imported designs are copied into `%LOCALAPPDATA%\OverOverlay\Designs`. Import skips existing names. Change the name in the editor before saving to keep the previous version.
 
-The initial display targets are centered windowed apps and borderless apps. Game support depends on both the observed display behavior and the publisher's rules for the intended use.
+## Draw and display
 
-## Repository guide
+- Choose one of 20 colors, or select **Edit** to use the hue strip and color field, a six-digit hex value or RGB channels. **Opacity** changes the next strokes. The light background switch affects only the preview.
+- Drag to draw, right-drag to erase, or choose **Erase**. With the grid focused, move with the arrow keys and use Space or Delete. **Ctrl+Z** undoes a stroke.
+- Choose a **Monitor** and select **Save and show**. **Ctrl+S** saves and refreshes a visible overlay. The preview follows the draft immediately. Showing the crosshair always uses the saved image.
+- **F3** shows or hides the crosshair while the app is running, including while minimized. Select the shortcut button to change it. Press a single function key, letter, digit or navigation key, optionally with Ctrl, Alt or Shift. Esc cancels and Backspace clears. Windows reserves some combinations. Choose a key you can spare because global shortcuts intercept it in other apps too.
+- Minimize to hide the editor. Use the tray or launch the app again to restore it. **Ctrl+M** opens the tray menu in the editor. Closing the editor or choosing **Exit** quits. Unsaved changes prompt for a decision.
+- If the selected display disappears, select a valid monitor and show the image again. Moving a game window does not move the overlay.
 
-| File | What it covers |
-| --- | --- |
-| [Architecture](docs/architecture.md) | The proposed Windows stack, module boundaries, and criteria for reconsidering the overlay implementation. |
-| [Roadmap](docs/roadmap.md) | The first implementation milestone, release acceptance checks, and the conditions for adding per-app visibility. |
-| [Agent handoff](AGENTS.md) | Where to resume work and what evidence to record. |
+## Build and verify
 
-OverOverlay takes inspiration from desktop crosshair utilities such as HudSight. Project licensing is pending.
+From the project root in PowerShell on Windows, run the following commands.
+
+```powershell
+dotnet run --project tests/EditorChecks -c Release
+dotnet run --project tests/EditorChecks -c Release -- --desktop --cycles
+dotnet run --project tests/Probe -c Release -- --check
+dotnet run --project tests/Probe -c Release
+./package.ps1
+```
+
+EditorChecks uses a temporary library and renders offscreen. Close other OverOverlay instances before the desktop checks. The tests temporarily register shortcuts and compare the real marker with a 31 × 31 screen sample. Only the synthetic drawing and editor renders are saved. The cycle test reports process measurements from the test host, including warm-up and four batches of 50 cycles.
+
+The independent probe counts mint pixels for the original **Cross**, **Single pixel** and **2 x 2 square** patterns. Use **Show in 10 s** to test keyboard focus. **F2** toggles the probe border, **F3** offsets the probe if the overlay shortcut is cleared or rebound, and **Esc** exits the probe. It keeps no screenshot.
+
+The packaging script creates `artifacts/OverOverlay-win-x64.zip` and prints its SHA-256 digest. Extract into an empty folder. Set the process environment variable `OVEROVERLAY_CHECK_PACKAGE` to that extracted folder containing `OverOverlay.dll` to run EditorChecks against that build.
+
+[Architecture](docs/architecture.md) covers placement and saved state. The [roadmap](docs/roadmap.md) records verification and remaining work. The [Krita master](src/OverOverlay/Assets/OverOverlay.kra) contains six editable vector layers.
+
+Game compatibility and permission depend on the publisher and display mode. Project licensing is pending.
