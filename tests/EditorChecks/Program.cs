@@ -15,7 +15,7 @@ using OverOverlay;
 using Drawing = OverOverlay.Drawing;
 using Screen = System.Windows.Forms.Screen;
 
-internal static class Program
+internal static partial class Program
 {
     private static int checks;
     private static readonly string Output = Path.Combine(Path.GetTempPath(), "OverOverlay-preview");
@@ -60,6 +60,7 @@ internal static class Program
             bool desktop = args.Contains("--desktop");
             Run(folder, desktop);
             EditorTools(Path.Combine(folder, "tools"), desktop);
+            Revision(Path.Combine(folder, "revision"), desktop);
             if (args.Contains("--cycles")) Cycles(folder);
             Console.WriteLine($"{checks} editor checks passed.");
         }
@@ -93,6 +94,7 @@ internal static class Program
             ShowActivated = false, ShowInTaskbar = false, Left = -10000, Top = -10000
         };
         editor.Show();
+        editor.Navigate(editor.Editor);
         Settle();
         return editor;
     }
@@ -171,6 +173,8 @@ internal static class Program
         var path = Path.Combine(folder, "Kestrel.png");
         Check(File.Exists(path), $"PNG on disk ({string.Join(", ", Directory.GetFiles(folder).Select(Path.GetFileName))})");
         File.WriteAllBytes(Path.Combine(Output, "Kestrel.png"), File.ReadAllBytes(path));
+        editor.Navigate(editor.Editor);
+        Settle();
         Snapshot(editor);
         if (desktop) Measure(expected);
         Stroke(White, 2, 2, 28, 28);
@@ -215,10 +219,12 @@ internal static class Program
         library.Save(new("Opacity", Design.Bitmap(2, alpha)), false);
         editor = Launch(new Library(folder));
         editor.Designs.SelectedItem = editor.Designs.Items.Cast<Design>().Single(item => item.Name == "Opacity");
+        editor.Navigate(editor.Editor);
         Settle();
         Check(editor.Preview.ActualWidth == 2 && Read((BitmapSource)editor.Preview.Source).SequenceEqual(alpha),
             "switch design and resize preview");
         editor.Designs.SelectedItem = editor.Designs.Items.Cast<Design>().Single(item => item.Name == "Kestrel");
+        editor.Navigate(editor.Editor);
         Settle();
         Check(editor.Preview.ActualWidth == 31 && Read((BitmapSource)editor.Preview.Source).SequenceEqual(expected),
             "reselect current library entry");
@@ -271,6 +277,7 @@ internal static class Program
             Left = -10000, Top = -10000, ShowActivated = false, ShowInTaskbar = false
         };
         editor.Show();
+        editor.Navigate(editor.Editor);
         Settle();
         var draft = (Drawing)editor.DataContext;
         Check(editor.Palette.Children.Count == 20 && editor.Board.Ink == Mint, "palette defaults");
@@ -333,7 +340,15 @@ internal static class Program
             "missing selection leaves previous design intact");
         if (desktop)
         {
-            Check(editor.BindKey.Content.ToString() == "F3", "F3 is registered by default");
+            Check(library.ReadOptions().Toggle == new Shortcut(ModifierKeys.None, Key.F3), "F3 is the default preference");
+            if (editor.BindKey.Content.ToString() != "F3")
+            {
+                // Another running instance may own F3. Confirm a real conflict with a separate registration.
+                var window = new System.Windows.Interop.WindowInteropHelper(editor);
+                using var probe = new ToggleBinding(System.Windows.Interop.HwndSource.FromHwnd(window.Handle), () => { }, 230);
+                Check(!probe.Change(Preferences.Default.Toggle), "F3 is already in use by another application");
+            }
+            else Check(true, "F3 is registered by default");
             editor.CaptureShortcut(Key.F8, ModifierKeys.None);
             Check(library.ReadOptions().Toggle == new Shortcut(ModifierKeys.None, Key.F8), "bind one key");
             var shortcut = new Shortcut(ModifierKeys.Control | ModifierKeys.Shift, Key.F9);

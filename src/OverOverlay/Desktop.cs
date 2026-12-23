@@ -10,6 +10,9 @@ namespace OverOverlay;
 
 internal sealed record MonitorTarget(string Id, Rectangle Bounds, string Label)
 {
+    // Templates, keyboard search and accessibility must never expose the native device path.
+    public override string ToString() => Label;
+
     public static MonitorTarget[] Available() => Screen.AllScreens.Select((screen, index) =>
     {
         var device = new DisplayDevice { Size = Marshal.SizeOf<DisplayDevice>() };
@@ -43,7 +46,9 @@ internal sealed record MonitorTarget(string Id, Rectangle Bounds, string Label)
     private static extern bool EnumDisplayDevices(string name, int index, ref DisplayDevice device, int flags);
 }
 
-internal sealed record Preferences(string? Monitor, Shortcut? Toggle)
+internal sealed record Preferences(string? Monitor, Shortcut? Toggle, bool Light = false,
+    bool WindowsAccent = false, bool Spanish = false, bool MinimizeToTray = true,
+    bool CloseToTray = false, bool Hold = false)
 {
     public static readonly Preferences Default = new(null, new Shortcut(ModifierKeys.None, Key.F3));
 }
@@ -70,11 +75,14 @@ internal sealed class ToggleBinding : IDisposable
     private const int HotKeyMessage = 0x0312, NoRepeat = 0x4000;
     private readonly HwndSource source;
     private readonly Action toggle;
-    private int id = 1;
+    private readonly int firstId;
+    private int id;
     public Shortcut? Current { get; private set; }
 
-    public ToggleBinding(HwndSource source, Action toggle)
+    public ToggleBinding(HwndSource source, Action toggle, int firstId = 1)
     {
+        this.firstId = firstId;
+        id = firstId;
         this.source = source;
         this.toggle = toggle;
         source.AddHook(Receive);
@@ -84,7 +92,7 @@ internal sealed class ToggleBinding : IDisposable
     {
         if (next == Current) return true;
         // Reserve the replacement first so a conflict leaves the old shortcut working.
-        int nextId = 3 - id;
+        int nextId = firstId + (id == firstId ? 1 : 0);
         if (next != null && (!next.Valid || !RegisterHotKey(source.Handle, nextId,
             (int)next.Modifiers | NoRepeat, KeyInterop.VirtualKeyFromKey(next.Key)))) return false;
         if (Current != null) UnregisterHotKey(source.Handle, id);
@@ -102,6 +110,16 @@ internal sealed class ToggleBinding : IDisposable
         }
         return IntPtr.Zero;
     }
+
+    public bool IsDown => Current != null && Pressed(KeyInterop.VirtualKeyFromKey(Current.Key)) &&
+        (!Current.Modifiers.HasFlag(ModifierKeys.Control) || Pressed(0x11)) &&
+        (!Current.Modifiers.HasFlag(ModifierKeys.Shift) || Pressed(0x10)) &&
+        (!Current.Modifiers.HasFlag(ModifierKeys.Alt) || Pressed(0x12));
+
+    private static bool Pressed(int key) => (GetAsyncKeyState(key) & 0x8000) != 0;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int key);
 
     public void Dispose()
     {

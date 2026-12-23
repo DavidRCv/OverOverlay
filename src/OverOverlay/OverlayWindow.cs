@@ -44,7 +44,7 @@ internal sealed class OverlayWindow : Window
             throw new Win32Exception(Marshal.GetLastWin32Error());
     }
 
-    internal void Present(BitmapSource bitmap, MonitorTarget screen)
+    internal void Present(BitmapSource bitmap, MonitorTarget screen, Adjustments settings)
     {
         // A native 1 x 1 WPF window can stretch to 2 x 2. Pad only the presentation.
         if (bitmap.PixelWidth == 1)
@@ -55,14 +55,15 @@ internal sealed class OverlayWindow : Window
         }
         size = bitmap.PixelWidth;
         image.Source = bitmap;
-        Place(screen);
+        Place(screen, settings);
         if (!IsVisible) Show();
-        Place(screen);
+        Place(screen, settings);
     }
 
-    private void Place(MonitorTarget screen)
+    private void Place(MonitorTarget screen, Adjustments settings)
     {
         var origin = Marker.Origin(screen.Bounds, size);
+        origin.Offset(settings.X, settings.Y);
         // Set the native rectangle in physical pixels, independently of editor scaling.
         if (!SetWindowPos(handle, TopmostHandle, origin.X, origin.Y, size, size, SwpNoActivate))
             throw new Win32Exception(Marshal.GetLastWin32Error());

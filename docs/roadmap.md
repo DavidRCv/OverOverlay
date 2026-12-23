@@ -45,7 +45,7 @@ Keep manual control if the switching exercise is acceptable. If the same interru
 
 For that trial, match the selected executable by full path. Test two programs with identical filenames in different folders, a closed app and an unknown match. Hide on mismatch or uncertainty. Manual Hide wins until an explicit Show. Keep the trial only if it resolves the observed interruption without unexpected displays. Defer blocklists unless maintaining many allowed apps becomes a demonstrated problem.
 
-Animations, vector layers, sharing, extra rendering modes and exclusive fullscreen are outside these waves. Use a passive desktop window only. Keep observed display behavior separate from publisher permission for each title and mode. Stop if use is blocked or permission is unclear.
+Animations, vector layers, online sharing, extra rendering backends and exclusive fullscreen are outside these waves. Use a passive desktop window only. Keep observed display behavior separate from publisher permission for each title and mode. Stop if use is blocked or permission is unclear.
 
 ## Handoff and evidence
 
@@ -60,5 +60,11 @@ The source and packaging script on main form the current candidate. Keep machine
 | Package | A clean extraction launched without elevation and loaded its own runtime. The test host loaded the extracted application DLL. After warm-up, four batches of 50 cycles showed stable managed memory and Windows object counts with no sustained idle redraw. The standalone process was measured separately. |
 
 WPF guidance informed the color controls and display integration. The Windows automation workflow used native UI Automation for the packaged editor and shell. Systematic debugging separated screen coordinates from control-relative measurements. Verification covered the extracted files as well as the project build.
+
+### Local workspace revision after Wave 4
+
+Based on main at `048287c`. The primary workflow opens the saved design. Edit and Settings use separate views. Per-design adjustments and favorites are stored outside source PNGs. Export is local. English and Spanish, dark and light themes, an optional Windows accent, independent tray switches, hold mode and per-design shortcut bindings are implemented.
+
+WPF guidance shaped the shared resources and dispatcher timers. Better Colors informed theme contrast checks. The native UI Automation workflow verified the packaged controls and the selected library without changing the saved selection. Verification Before Completion covered the self-contained executable, 73 editor checks against its extracted DLL including 200 lifecycle cycles, and 11 geometry checks. The preview and desktop pixel checks agree on the scale, gradient endpoints and offsets. Simulated hotkey messages tested switch and release handling in isolation. The real global F3 toggle was exercised on the packaged executable. The dark native caption matched the page color on the test desktop. Physical mixed-DPI and first-time user tests are still pending.
 
 **Next verification.** Repeat the monitor checks on mixed-DPI hardware and physically disconnect the target. Confirm it remains hidden until reselected and explicitly shown. Have a first-time user complete the drawing and app-switching exercise above. First-time usability, fractional scaling, physical multi-monitor behavior and game-specific compatibility are unverified. Manual visibility now includes a configurable shortcut. Automatic app matching remains undecided.

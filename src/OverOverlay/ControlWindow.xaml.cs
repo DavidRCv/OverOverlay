@@ -1,6 +1,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -38,6 +39,8 @@ public partial class ControlWindow : Window
     internal ControlWindow(Library library, bool starters = false, Func<MonitorTarget[]>? screens = null)
     {
         this.library = library;
+        profiles = library.ReadProfiles();
+        options = library.ReadOptions();
         monitors = screens ?? MonitorTarget.Available;
         InitializeComponent();
         foreach (var (name, hex) in Ink.Presets)
@@ -53,19 +56,25 @@ public partial class ControlWindow : Window
         }
         ((RadioButton)Palette.Children[0]).IsChecked = true;
         DataContext = draft;
+        draft.PropertyChanged += (_, _) => UpdateState();
+        writeTimer.Tick += (_, _) => FlushProfiles();
+        holdTimer.Tick += (_, _) =>
+        {
+            if (binding?.IsDown != true) SetVisible(false);
+        };
         var area = SystemParameters.WorkArea;
         Width = Math.Min(Width, area.Width);
         Height = Math.Min(Height, area.Height);
         Left = area.Left + Math.Max(0, (area.Width / 2 - Width) / 2);
         Top = area.Top + Math.Max(0, (area.Height - Height) / 2);
-        DpiChanged += (_, _) => Dispatcher.InvokeAsync(SizePreview);
-        Loaded += (_, _) => SizePreview();
+        DpiChanged += (_, _) => Dispatcher.InvokeAsync(() => { SizePreview(); RenderResult(); });
+        Loaded += (_, _) => { SizePreview(); RenderResult(); };
 
-        menu.Items.Add("&Open editor", null, (_, _) => Restore());
+        menu.Items.Add("&Open OverOverlay", null, (_, _) => Restore());
         TrayToggle.Click += (_, _) => SetVisible(!Showing);
         menu.Items.Add(TrayToggle);
         menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add("E&xit", null, (_, _) => Close());
+        menu.Items.Add("E&xit", null, (_, _) => ExitApplication());
         System.Windows.Forms.Integration.WindowsFormsHost.EnableWindowsFormsInterop();
         tray.ContextMenuStrip = menu;
         PreviewKeyDown += (_, e) =>
@@ -96,12 +105,13 @@ public partial class ControlWindow : Window
         };
         StateChanged += (_, _) =>
         {
-            if (WindowState == WindowState.Minimized) Hide();
+            if (WindowState == WindowState.Minimized && options.MinimizeToTray) Hide();
         };
-        var options = library.ReadOptions();
+        Configure();
         requested = options.Toggle;
         ReloadDisplays(options.Monitor, true);
         SystemEvents.DisplaySettingsChanged += DisplayChanged;
+        SystemParameters.StaticPropertyChanged += AccentChanged;
         try
         {
             var initial = library.Load();
@@ -114,10 +124,12 @@ public partial class ControlWindow : Window
             }
             draft.Reset(initial);
             if (library.Unreadable.Count > 0)
-                problem = $"Skipped {library.Unreadable.Count} unreadable PNG(s), including {library.Unreadable[0]}.";
+                problem = L($"Skipped {library.Unreadable.Count} unreadable PNG(s).",
+                    $"Se omitieron {library.Unreadable.Count} archivos PNG ilegibles.");
         }
         catch (Exception e) when (Library.FileError(e)) { problem = e.Message; }
         SyncLibrary();
+        Navigate(draft.Saved == null ? Editor : Home);
         tray.Visible = true;
     }
 
@@ -131,13 +143,22 @@ public partial class ControlWindow : Window
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        binding = new ToggleBinding((HwndSource)PresentationSource.FromVisual(this), () =>
+        Appearance.Apply(this, options, menu);
+        binding = new ToggleBinding((HwndSource)PresentationSource.FromVisual(this), Hotkey);
+        if (!binding.Change(requested)) problem = L("Shortcut unavailable. Choose another combination.", "Atajo no disponible. Elige otra combinación.");
+        foreach (var item in library.Items)
         {
-            if (listening) CaptureShortcut(Key.Escape, ModifierKeys.None);
-            else if (Toggle.IsEnabled) SetVisible(!Showing);
-        });
-        if (!binding.Change(requested)) problem = "Shortcut unavailable. Choose another combination.";
+            if (profiles.TryGetValue(item.Name, out var saved) && saved.Switch != null &&
+                !DesignBinding(item.Name).Change(saved.Switch))
+                problem = L("Shortcut unavailable for ", "Atajo no disponible para ") + item.Name;
+        }
         RefreshControls();
+    }
+
+    private void AccentChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (options.WindowsAccent && e.PropertyName == nameof(SystemParameters.WindowGlassColor))
+            Dispatcher.InvokeAsync(() => Appearance.Apply(this, options, menu));
     }
 
     private void DisplayChanged(object? sender, EventArgs e) =>
@@ -146,6 +167,13 @@ public partial class ControlWindow : Window
     internal void ReloadDisplays(string? saved, bool startup = false)
     {
         var choices = monitors();
+        if (options.Spanish)
+        {
+            choices = choices.Select(display => display with
+            {
+                Label = display.Label.Replace("Primary", "Principal").Replace("Display", "Pantalla")
+            }).ToArray();
+        }
         if (startup && saved == null && choices.Length > 0) saved = choices[0].Id;
         changingDisplays = true;
         Displays.ItemsSource = choices;
@@ -155,7 +183,7 @@ public partial class ControlWindow : Window
         if (target == null)
         {
             SetVisible(false);
-            problem = "Display unavailable. Select a monitor and show the crosshair again.";
+            problem = L("Display unavailable. Select a monitor and show the crosshair again.", "Pantalla no disponible. Selecciona un monitor y vuelve a mostrar la mira.");
             RefreshControls();
         }
         else if (Showing) SetVisible(true);
@@ -176,16 +204,18 @@ public partial class ControlWindow : Window
 
     private void SaveOptions()
     {
-        try { library.WriteOptions(new(target?.Id ?? "", requested)); }
-        catch (Exception e) when (Library.FileError(e)) { problem = "Could not save preferences. " + e.Message; }
+        options = options with { Monitor = target?.Id ?? "", Toggle = requested };
+        try { library.WriteOptions(options); }
+        catch (Exception e) when (Library.FileError(e)) { problem = L("Could not save preferences. ", "No se guardaron las preferencias. ") + e.Message; }
         RefreshControls();
     }
 
     private void BindClick(object sender, RoutedEventArgs e)
     {
-        BindKey.Focus();
+        switchingKey = sender == SwitchKey;
+        ((Button)sender).Focus();
         listening = true;
-        problem = "Press a key or combination. F3 is the default. Backspace clears. Esc cancels.";
+        problem = L("Press a key or combination. Backspace clears. Esc cancels.", "Pulsa una tecla o combinación. Retroceso elimina. Esc cancela.");
         RefreshControls();
     }
 
@@ -202,14 +232,25 @@ public partial class ControlWindow : Window
         if (key != Key.Escape && binding != null)
         {
             var next = key is Key.Back or Key.Delete ? null : new Shortcut(modifiers, key);
-            if (binding.Change(next))
+            var designKey = switchingKey && draft.Saved != null;
+            var active = designKey ? DesignBinding(draft.Saved!.Name) : binding;
+            if (active.Change(next))
             {
-                requested = next;
+                if (designKey)
+                {
+                    ChangeProfile(current with { Switch = next });
+                    FlushProfiles();
+                }
+                else
+                {
+                    if (holdTimer.IsEnabled) SetVisible(false);
+                    requested = next;
+                    SaveOptions();
+                }
                 if (next is { Modifiers: ModifierKeys.None, Key: >= Key.A and <= Key.Z or >= Key.D0 and <= Key.D9 })
-                    problem = "That key now toggles the overlay instead of typing in other apps.";
-                SaveOptions();
+                    problem = L("That key now controls the overlay instead of typing in other apps.", "Esa tecla ahora controla la mira en lugar de escribir en otras aplicaciones.");
             }
-            else problem = "Shortcut invalid or already taken. Try another combination.";
+            else problem = L("Shortcut invalid or already taken. Try another combination.", "Atajo no válido u ocupado. Prueba otra combinación.");
         }
         RefreshControls();
     }
@@ -224,13 +265,15 @@ public partial class ControlWindow : Window
     private void SyncLibrary()
     {
         selecting = true;
-        Designs.ItemsSource = library.Items;
+        Designs.ItemsSource = library.Items.OrderByDescending(item =>
+            profiles.TryGetValue(item.Name, out var adjustment) && adjustment.Favorite).ToList();
         Designs.Items.Refresh();
         Designs.SelectedItem = draft.Saved;
         if (draft.Saved != null) Designs.ScrollIntoView(draft.Saved);
         selecting = false;
         Count.Text = library.Items.Count.ToString();
         SizePreview();
+        LoadProfile();
         RefreshControls();
     }
 
@@ -239,7 +282,7 @@ public partial class ControlWindow : Window
         try { library.Remember(item); }
         catch (Exception e) when (Library.FileError(e))
         {
-            problem = "Could not remember the selection. " + e.Message;
+            problem = L("Could not remember the selection. ", "No se guardó la selección. ") + e.Message;
         }
     }
 
@@ -255,6 +298,7 @@ public partial class ControlWindow : Window
                 library.Items[library.Items.IndexOf(selected)] = opened;
                 draft.Reset(opened);
                 Remember(opened);
+                Navigate(Home);
             }
             catch (Exception error) when (Library.FileError(error)) { problem = error.Message; }
         }
@@ -267,6 +311,7 @@ public partial class ControlWindow : Window
         SetVisible(false);
         draft.Reset(null);
         SyncLibrary();
+        Navigate(Editor);
         DesignName.Focus();
     }
 
@@ -296,8 +341,9 @@ public partial class ControlWindow : Window
             SetVisible(false);
             draft.Reset(first);
             Remember(first);
+            Navigate(Home);
         }
-        if (skipped > 0) problem = $"Skipped {skipped}. {reason}";
+        if (skipped > 0) problem = L($"Skipped {skipped}. ", $"Se omitieron {skipped}. ") + reason;
         SyncLibrary();
     }
 
@@ -308,7 +354,7 @@ public partial class ControlWindow : Window
 
     private void EditInk(object sender, RoutedEventArgs e)
     {
-        var picker = new ColorEditor(ink) { Owner = this };
+        var picker = new ColorEditor(ink, options) { Owner = this };
         if (picker.ShowDialog() != true) return;
         foreach (RadioButton preset in Palette.Children)
             preset.IsChecked = (Color)preset.Tag == picker.Choice;
@@ -340,13 +386,17 @@ public partial class ControlWindow : Window
     private void UndoClick(object sender, ExecutedRoutedEventArgs e) => draft.Undo();
     private void CanUndo(object sender, CanExecuteRoutedEventArgs e) => e.CanExecute = draft.CanUndo;
     private void SaveClick(object sender, ExecutedRoutedEventArgs e) => Save(false);
-    private void SaveShowClick(object sender, RoutedEventArgs e) => Save(true);
+    private void SaveShowClick(object sender, RoutedEventArgs e)
+    {
+        if (Save(true)) Navigate(Home);
+    }
 
     private bool Save(bool show)
     {
         if (!draft.HasInk || string.IsNullOrWhiteSpace(draft.Name))
         {
-            problem = draft.HasInk ? "Enter a name to save this design." : "Draw at least one pixel before saving.";
+            problem = draft.HasInk ? L("Enter a name to save this design.", "Escribe un nombre para guardar.") :
+                L("Draw at least one pixel before saving.", "Dibuja al menos un píxel antes de guardar.");
             if (draft.HasInk) DesignName.Focus();
             RefreshControls();
             return false;
@@ -354,15 +404,16 @@ public partial class ControlWindow : Window
         try
         {
             var item = draft.Save(library);
+            LoadProfile();
             SetVisible(show || Showing);
-            if (problem != null) problem = "Saved. " + problem;
+            if (problem != null) problem = L("Saved. ", "Guardado. ") + problem;
             Remember(item);
             SyncLibrary();
             return true;
         }
         catch (Exception e) when (Library.FileError(e))
         {
-            problem = "Save failed. " + e.Message;
+            problem = L("Save failed. ", "No se pudo guardar. ") + e.Message;
             RefreshControls();
             return false;
         }
@@ -372,8 +423,9 @@ public partial class ControlWindow : Window
     {
         if (!draft.Dirty) return true;
         if (!IsVisible) Restore();
-        return MessageBox.Show(this, "Save changes before continuing?\nChoose No to discard your edits.",
-            "Unsaved changes", MessageBoxButton.YesNoCancel, MessageBoxImage.Question,
+        return MessageBox.Show(this, L("Save changes before continuing?\nChoose No to discard your edits.",
+            "¿Guardar los cambios antes de continuar?\nElige No para descartarlos."),
+            L("Unsaved changes", "Cambios sin guardar"), MessageBoxButton.YesNoCancel, MessageBoxImage.Question,
             MessageBoxResult.Cancel) switch
         {
             MessageBoxResult.Yes => Save(false),
@@ -397,6 +449,7 @@ public partial class ControlWindow : Window
     private void SetVisible(bool visible)
     {
         timer.Stop();
+        if (!visible) holdTimer.Stop();
         problem = null;
         try
         {
@@ -409,44 +462,58 @@ public partial class ControlWindow : Window
                     return;
                 }
                 overlay ??= new OverlayWindow();
-                overlay.Present(draft.Saved.Image, target);
+                overlay.Present(current.Render(draft.Saved.Image), target, current);
             }
             else overlay?.Hide();
         }
         catch (Exception e) when (e is Win32Exception or InvalidOperationException)
         {
             overlay?.Hide();
-            problem = "Unable to show the crosshair. " + e.Message;
+            problem = L("Unable to show the crosshair. ", "No se pudo mostrar la mira. ") + e.Message;
         }
         RefreshControls();
     }
 
     private void RefreshControls()
     {
-        BindKey.Content = listening ? "Press keys…" : binding?.Current?.ToString() ?? "Set shortcut";
+        var prompt = L("Press keys…", "Pulsa teclas…");
+        var none = L("Set shortcut", "Asignar atajo");
+        BindKey.Content = listening && !switchingKey ? prompt : binding?.Current?.ToString() ?? none;
+        HotkeyHint.Text = binding?.Current?.ToString() ?? "";
+        SwitchKey.Content = listening && switchingKey ? prompt : current.Switch?.ToString() ?? none;
         SaveShow.IsEnabled = target != null;
-        Status.Text = timer.IsEnabled ? $"Showing in {remaining} s" : Showing ? "Overlay visible" : "Overlay hidden";
-        Toggle.Content = Showing ? "_Hide crosshair" : "_Show saved";
+        Status.Text = timer.IsEnabled ? L($"Showing in {remaining} s", $"Visible en {remaining} s") :
+            Showing ? L("Overlay visible", "Mira visible") : L("Overlay hidden", "Mira oculta");
+        Dot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, Showing ? "Accent" : "Muted");
+        Toggle.Content = Showing ? L("_Hide crosshair", "_Ocultar mira") : L("_Show crosshair", "_Mostrar mira");
         Toggle.IsEnabled = Delay.IsEnabled = TrayToggle.Enabled = draft.Saved != null && target != null;
-        Delay.Content = timer.IsEnabled ? "_Cancel" : "Show in _10 s";
-        Hint.Text = problem ?? (timer.IsEnabled ? "Switch to another window to check typing and focus."
-            : "Drag to draw   ·   Right-click to erase   ·   Ctrl+M for tray menu   ·   Minimize to tray");
-        Hint.Foreground = problem == null ? (Brush)FindResource("Muted") : Brushes.Orange;
-        SavedName.Text = draft.Saved?.Name ?? "No saved design";
-        TrayToggle.Text = Showing ? "&Hide crosshair" : "&Show saved";
+        Delay.Content = timer.IsEnabled ? L("_Cancel", "_Cancelar") : L("Show in _10 s", "Mostrar en _10 s");
+        Hint.Text = problem ?? "";
+        Hint.Visibility = problem == null ? Visibility.Collapsed : Visibility.Visible;
+        SavedName.Text = draft.Saved?.Name ?? L("No saved design", "Sin diseño");
+        TrayToggle.Text = Showing ? L("&Hide crosshair", "&Ocultar mira") : L("&Show crosshair", "&Mostrar mira");
         TrayToggle.ShortcutKeyDisplayString = binding?.Current?.ToString() ?? "";
         tray.Text = $"OverOverlay — {Status.Text}";
     }
 
     protected override void OnClosing(CancelEventArgs e)
     {
-        if (!ResolveDraft()) e.Cancel = true;
+        if (!quitting && options.CloseToTray)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+        else if (!ResolveDraft()) e.Cancel = true;
         base.OnClosing(e);
     }
 
     protected override void OnClosed(EventArgs e)
     {
         SystemEvents.DisplaySettingsChanged -= DisplayChanged;
+        SystemParameters.StaticPropertyChanged -= AccentChanged;
+        FlushProfiles();
+        holdTimer.Stop();
+        foreach (var shortcut in switches.Values) shortcut.Dispose();
         binding?.Dispose();
         timer.Stop();
         tray.Visible = false;

@@ -51,9 +51,15 @@ public partial class ColorEditor : Window
     private double saturation, brightness;
     internal Color Choice { get; private set; }
 
-    internal ColorEditor(Color initial)
+    private readonly Preferences options;
+
+    internal ColorEditor(Color initial, Preferences? choices = null)
     {
         InitializeComponent();
+        options = choices ?? Preferences.Default;
+        Words.Set(this, options.Spanish);
+        Appearance.Apply(this, options);
+        SourceInitialized += (_, _) => Appearance.Apply(this, options);
         Loaded += (_, _) => UpdateColor(initial);
     }
 
@@ -92,7 +98,7 @@ public partial class ColorEditor : Window
     {
         if (updating) return;
         if (Ink.Parse(Hex.Text, out var color)) UpdateColor(color, Hex);
-        else Invalid("Enter six hex digits, for example #46FFBC.");
+        else Invalid(options.Spanish ? "Escribe seis dígitos, por ejemplo #46FFBC." : "Enter six hex digits, for example #46FFBC.");
     }
 
     private void RgbChanged(object sender, TextChangedEventArgs e)
@@ -101,7 +107,7 @@ public partial class ColorEditor : Window
         if (byte.TryParse(Red.Text, out byte red) && byte.TryParse(Green.Text, out byte green)
             && byte.TryParse(Blue.Text, out byte blue))
             UpdateColor(Color.FromRgb(red, green, blue), (TextBox)sender);
-        else Invalid("Each channel must be between 0 and 255.");
+        else Invalid(options.Spanish ? "Usa valores entre 0 y 255." : "Each channel must be between 0 and 255.");
     }
 
     private void Pick(object sender, MouseButtonEventArgs e)

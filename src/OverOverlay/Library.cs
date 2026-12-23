@@ -65,6 +65,37 @@ internal sealed class Library(string directory)
     public void WriteOptions(Preferences settings) =>
         Commit(OptionsFile, true, stream => JsonSerializer.Serialize(stream, settings));
 
+    private string ProfilesFile => Path.Combine(directory, "adjustments.json");
+
+    public Dictionary<string, Adjustments> ReadProfiles()
+    {
+        var result = new Dictionary<string, Adjustments>(StringComparer.OrdinalIgnoreCase);
+        if (!File.Exists(ProfilesFile)) return result;
+        try
+        {
+            var entries = JsonSerializer.Deserialize<Dictionary<string, Adjustments>>(File.ReadAllText(ProfilesFile));
+            if (entries != null)
+                foreach (var (name, item) in entries)
+                    if (item != null) result[name] = item.Normalize();
+        }
+        catch (Exception e) when (FileError(e) || e is JsonException) { }
+        return result;
+    }
+
+    public void WriteProfiles(Dictionary<string, Adjustments> profiles) =>
+        Commit(ProfilesFile, true, stream => JsonSerializer.Serialize(stream, profiles));
+
+    public DateTime Modified(Design design) =>
+        File.GetLastWriteTime(Path.Combine(directory, design.Name + ".png"));
+
+    public void Export(BitmapSource image, string path)
+    {
+        if (string.Equals(Path.GetFullPath(directory), Path.GetDirectoryName(Path.GetFullPath(path)),
+            StringComparison.OrdinalIgnoreCase))
+            throw new IOException("Choose a folder outside the design library.");
+        Commit(path, true, stream => Encode(image, stream));
+    }
+
     private static Design Read(string file)
     {
         using var stream = File.OpenRead(file);
@@ -109,12 +140,15 @@ internal sealed class Library(string directory)
         return Store(design, false, stream => file.CopyTo(stream));
     }
 
-    public Design Save(Design design, bool replace) => Store(design, replace, stream =>
+    public Design Save(Design design, bool replace) =>
+        Store(design, replace, stream => Encode(design.Image, stream));
+
+    private static void Encode(BitmapSource image, Stream stream)
     {
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(design.Image));
+        encoder.Frames.Add(BitmapFrame.Create(image));
         encoder.Save(stream);
-    });
+    }
 
     private Design Store(Design design, bool replace, Action<Stream> write)
     {

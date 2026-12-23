@@ -27,7 +27,13 @@ Use one application lifetime and group code by feature. Start with platform libr
 
 The preset palette and the HSV, RGB and hex controls produce a single color. Opacity converts to an 8-bit alpha value at the drawing boundary. The color editor applies only on confirmation.
 
-The window registers one Windows global hotkey with key repeat disabled. F3 is the first-run default. A cleared shortcut is stored explicitly. When rebinding, the window tries the requested key before releasing its current binding. The shortcut and tray call the same visibility method. There is no keyboard hook or polling loop.
+The window registers one Windows visibility hotkey and optional per-design shortcuts with key repeat disabled. F3 is the first-run default. A cleared shortcut is stored explicitly. When rebinding, the window tries the requested key before releasing its current binding. The shortcut and tray call the same visibility method. Hold mode checks only the bound keys while a hold is in progress. It stops on release or hide. There is no global keyboard hook.
+
+### Preview, display and appearance
+
+The home view, editor and settings share one window and one active design. The editor previews the draft at native resolution. The home view, overlay and local export use the same adjusted saved image. A per-design record in `adjustments.json` contains display size, alpha, offsets, tint, pinned state and an optional switch shortcut. The saved PNG remains the source. Scale uses nearest-neighbor enlargement and preserves isolated dots on reduction. Gradient endpoints span the painted bounds, independent of canvas placement. Only screen placement includes the two offsets.
+
+WPF dynamic resources coordinate dark and light colors, optional Windows accent and localized text. DWM colors the native caption where supported. The notification menu gets the same color roles. The scene is a static WPF drawing confined to preview. The display identifier is used for local matching and only its friendly label is rendered.
 
 ### From draft to display
 
@@ -35,20 +41,20 @@ Use one pixel grid as the source for editing, preview and PNG output. Preserve t
 
 | Action | Target behavior |
 | --- | --- |
-| Start | Open the editor with the overlay hidden, even after a visible session. |
+| Start | Open the saved preview with the overlay hidden, even after a visible session. |
 | Edit | Change the draft and preview. The displayed design keeps its saved pixels. |
 | Save | Write a temporary PNG in the same directory, then replace the destination atomically. Refresh a visible design on success. Stay hidden if hidden. On write failure, keep the draft, prior save and current display intact. |
 | Save and show | Save first, then present the saved snapshot. If display fails, report that the file was saved and keep the overlay hidden. |
 | Open a design | Resolve unsaved changes first. On a successful switch, hide the previous design and select the new one for editing and tray use. Leave the prior selection intact if opening fails. |
 | Show or hide | Show the selected saved image or hide it without changing the draft. Disable Show when there is no usable selection. |
-| Minimize or restore | Hide the editor from the taskbar or restore it through **Open editor**. Leave overlay visibility unchanged. |
-| Close or tray Exit | Quit the application. Before losing a draft on close or switch, offer Save, Discard and Cancel. Cancellation or a failed save keeps the draft open. |
+| Minimize or restore | Minimize normally or hide to the tray according to preferences. Restore through **Open OverOverlay**. Leave overlay visibility unchanged. |
+| Close or tray Exit | Close can optionally hide to the tray. Tray Exit requests shutdown. Before losing a draft on close or switch, offer Save, Discard and Cancel. Cancellation or a failed save keeps the draft open. |
 
 ## Pixel placement
 
 Anchor the full canvas to the selected monitor's full bounds in physical desktop pixels. Ignore the taskbar work area, window position and painted bounding box. A moved window can leave the crosshair behind. Window tracking is outside the first release.
 
-For each axis, use `origin + floor((displayPixels - canvasPixels) / 2)`. Round the difference once, then add the signed monitor origin. Match parity for exact geometric centering. When parity differs, prefer a crisp image with a half-pixel bias toward the top or left. Do not resample or expose a tuning control in the first version.
+For each axis, use `origin + floor((displayPixels - canvasPixels) / 2)`. Round the difference once, then add the signed monitor origin. Match parity for exact geometric centering. When parity differs, prefer a crisp image with a half-pixel bias toward the top or left. Apply optional scale before centering and add integer pixel offsets after centering.
 
 | Display bounds (origin, size) | Canvas | Expected top-left pixel, zero-based |
 | --- | --- | --- |
